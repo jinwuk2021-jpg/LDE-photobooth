@@ -276,6 +276,83 @@ void main() {
     });
   });
 
+  test('Print-Job asks for a borderless 100 × 148 postcard, filled', () {
+    final b = Ipp.encodePrintJob('ipp://192.168.3.15:631/ipp/print');
+    expect(b.sublist(0, 4), [0x02, 0x00, 0x00, 0x02]); // IPP/2.0 Print-Job
+    final text = latin1.decode(b);
+    for (final s in ['media-col', 'media-size', 'x-dimension', 'y-dimension', 'media-left-margin', 'photographic']) {
+      expect(text, contains(s));
+    }
+    expect(text, contains('print-scaling\x00\x04fill'));
+    expect(text, contains('image/jpeg'));
+    // x-dimension 10000, y-dimension 14800, then the four margins at 0.
+    expect(_ints(b), containsAllInOrder([10000, 14800, 0, 0, 0, 0]));
+    expect(b.last, 0x03);
+    expect(Ipp.encodePrintJob('ipp://h/ipp/print', validateOnly: true).sublist(2, 4), [0x00, 0x04]);
+  });
+
+  group('printPostcard against a local fake printer', () {
+    Future<(String?, List<int>, int)> run(List<int> statuses) async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      var calls = 0;
+      final first = <int>[];
+      server.listen((c) async {
+        final got = BytesBuilder();
+        await for (final d in c) {
+          got.add(d);
+          final all = got.toBytes();
+          final text = latin1.decode(all);
+          final at = text.indexOf('\r\n\r\n');
+          if (at < 0) continue;
+          final len = int.parse(RegExp(r'Content-Length: (\d+)').firstMatch(text)!.group(1)!);
+          if (all.length < at + 4 + len) continue;
+          if (calls == 0) first.addAll(all);
+          final st = statuses[calls.clamp(0, statuses.length - 1)];
+          calls++;
+          final body = [0x02, 0x00, st >> 8, st & 0xFF, 0, 0, 0, 1, 0x01, 0x03];
+          c.add(
+            latin1.encode('HTTP/1.1 200 OK\r\nContent-Type: application/ipp\r\nContent-Length: ${body.length}\r\n\r\n'),
+          );
+          c.add(body);
+          await c.close();
+          break;
+        }
+      });
+      final r = await Ipp.printPostcard(
+        'ipp://127.0.0.1:${server.port}/ipp/print',
+        [0xFF, 0xD8, 0xFF, 0xD9],
+        busyRetry: const Duration(milliseconds: 10),
+        timeout: const Duration(seconds: 5),
+      );
+      await server.close();
+      return (r, first, calls);
+    }
+
+    test('sent in one piece with the JPEG after the IPP header; ok', () async {
+      final (r, first, calls) = await run([0x0000]);
+      expect(r, isNull);
+      expect(calls, 1);
+      expect(latin1.decode(first), startsWith('POST /ipp/print HTTP/1.1'));
+      expect(first.sublist(first.length - 4), [0xFF, 0xD8, 0xFF, 0xD9]);
+    });
+
+    test('printer busy with the sheet before: sent again until it takes it', () async {
+      final (r, _, calls) = await run([0x0507, 0x0507, 0x0000]);
+      expect(r, isNull);
+      expect(calls, 3);
+    });
+
+    test('a refusal is reported', () async {
+      final (r, _, _) = await run([0x040A]);
+      expect(r, contains('0x040a'));
+    });
+
+    test('nobody there', () async {
+      final r = await Ipp.printPostcard('ipp://127.0.0.1:1/ipp/print', [1], timeout: const Duration(seconds: 2));
+      expect(r, isNotNull);
+    });
+  });
+
   // The test binding fakes every HttpClient (status 400): this one talks to a real local server.
   test(
     'query against a local fake printer',
@@ -311,3 +388,15 @@ void main() {
 }
 
 class _RealHttp extends HttpOverrides {}
+
+/// Every 4-byte integer value (tag 0x21) in an IPP request, in order.
+List<int> _ints(List<int> b) {
+  final out = <int>[];
+  for (var i = 0; i + 9 <= b.length; i++) {
+    if (b[i] == 0x21 && b[i + 1] == 0 && b[i + 2] == 0 && b[i + 3] == 0 && b[i + 4] == 4) {
+      out.add(b[i + 5] << 24 | b[i + 6] << 16 | b[i + 7] << 8 | b[i + 8]);
+      i += 8;
+    }
+  }
+  return out;
+}

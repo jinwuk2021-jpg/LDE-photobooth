@@ -38,8 +38,9 @@ class IppStatus {
   bool get blocking => reasons.any(Ipp.isBlocking);
 }
 
-/// A minimal IPP/1.1 client: enough to ask a printer for its state, find its resource path, and
-/// find printers on the local /24 network. Printing itself still goes through AirPrint (iOS).
+/// A minimal IPP/1.1 client: enough to ask a printer for its state, find its resource path, find
+/// printers on the local /24 network, and send a postcard JPEG straight to a printer saved by IP
+/// ([printPostcard]: borderless 100 × 148 mm fixed, no AirPrint paper choice in between).
 abstract final class Ipp {
   static const port = 631;
 
@@ -200,7 +201,167 @@ abstract final class Ipp {
     };
   }
 
+  /// Postcard in hundredths of a millimetre (IPP media-size).
+  static const postcardW = 10000, postcardH = 14800;
+
+  /// Sends [jpeg] to the printer at [url] (an [isDirect] URL) as one borderless 100 × 148 mm
+  /// postcard: media-col with zero margins and print-scaling "fill", so the printer can neither
+  /// pick its bordered default nor shrink the picture. Null when the printer took the job, else
+  /// the reason (Vietnamese, for "Lịch sử in").
+  static Future<String?> printPostcard(
+    String url,
+    List<int> jpeg, {
+    String jobName = 'Photobooth',
+    Duration timeout = const Duration(seconds: 150), // inside the queue's 3-minute limit
+    Duration busyRetry = const Duration(seconds: 5),
+    bool validateOnly = false,
+  }) async {
+    final u = Uri.parse(url);
+    final host = u.host, path = u.path.isEmpty ? '/' : u.path, p = u.hasPort ? u.port : port;
+    final head = encodePrintJob('ipp://$host:$p$path', jobName: jobName, validateOnly: validateOnly);
+    final body = validateOnly
+        ? head
+        : (BytesBuilder(copy: false)
+                ..add(head)
+                ..add(jpeg))
+              .takeBytes();
+    final deadline = DateTime.now().add(timeout);
+    while (true) {
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) return 'Máy in không phản hồi';
+      final ({int? status, String? message, String? error}) r;
+      try {
+        r = await _post(host, p, path, body).timeout(left);
+      } on TimeoutException {
+        return 'Máy in không phản hồi';
+      }
+      if (r.error != null) return r.error;
+      final st = r.status!;
+      if (st <= 0xFF) return null;
+      // Still printing the sheet before (the SELPHY takes one job at a time): nothing was taken,
+      // so sending again is safe.
+      if (st == 0x0507 && DateTime.now().add(busyRetry).isBefore(deadline)) {
+        await Future<void>.delayed(busyRetry);
+        continue;
+      }
+      return 'Máy in từ chối lệnh in (0x${st.toRadixString(16).padLeft(4, '0')}'
+          '${r.message != null && r.message!.isNotEmpty ? ': ${r.message}' : ''})';
+    }
+  }
+
+  /// One HTTP POST written in a single piece over a plain socket. Dart's HttpClient sends the
+  /// headers and the body as separate packets; the SELPHY then answered the header packet alone
+  /// ("Bad request version number") and once more for the body.
+  static Future<({int? status, String? message, String? error})> _post(
+    String host,
+    int port,
+    String path,
+    List<int> body,
+  ) async {
+    Socket socket;
+    try {
+      socket = await Socket.connect(host, port, timeout: const Duration(seconds: 12));
+    } catch (_) {
+      return (status: null, message: null, error: 'Không kết nối được máy in ($host)');
+    }
+    try {
+      final head =
+          'POST $path HTTP/1.1\r\nHost: $host:$port\r\nContent-Type: application/ipp\r\n'
+          'Content-Length: ${body.length}\r\nConnection: close\r\n\r\n';
+      socket.add(
+        (BytesBuilder(copy: false)
+              ..add(ascii.encode(head))
+              ..add(body))
+            .takeBytes(),
+      );
+      await socket.flush();
+      final got = BytesBuilder(copy: false);
+      await socket.listen(got.add).asFuture<void>().timeout(const Duration(minutes: 3));
+      final all = got.takeBytes();
+      final split = _indexOf(all, const [13, 10, 13, 10]);
+      if (split < 0) return (status: null, message: null, error: 'Máy in trả lời không đúng HTTP');
+      final statusLine = ascii.decode(all.sublist(0, all.indexOf(13)), allowInvalid: true);
+      final code = int.tryParse(statusLine.split(' ').elementAtOrNull(1) ?? '');
+      if (code != 200) return (status: null, message: null, error: 'Máy in trả lỗi HTTP ${code ?? '?'}');
+      final parsed = parse(all.sublist(split + 4));
+      if (parsed == null) return (status: null, message: null, error: 'Máy in trả lời không đúng IPP');
+      final msg = parsed.attributes['status-message']?.firstOrNull;
+      return (status: parsed.status, message: msg is String ? msg : null, error: null);
+    } catch (_) {
+      return (status: null, message: null, error: 'Mất kết nối với máy in khi đang gửi');
+    } finally {
+      socket.destroy();
+    }
+  }
+
+  static int _indexOf(List<int> data, List<int> pattern) {
+    outer:
+    for (var i = 0; i + pattern.length <= data.length; i++) {
+      for (var k = 0; k < pattern.length; k++) {
+        if (data[i + k] != pattern[k]) continue outer;
+      }
+      return i;
+    }
+    return -1;
+  }
+
   // ---- wire format (RFC 8010) ----
+
+  /// Print-Job (or Validate-Job) for one JPEG postcard; the document bytes follow this header.
+  static Uint8List encodePrintJob(
+    String printerUri, {
+    String jobName = 'Photobooth',
+    int requestId = 1,
+    bool validateOnly = false,
+  }) {
+    final b = BytesBuilder();
+    void u16(int v) => b.add([v >> 8 & 0xFF, v & 0xFF]);
+    void raw(int tag, String name, List<int> value) {
+      final n = utf8.encode(name);
+      b.addByte(tag);
+      u16(n.length);
+      b.add(n);
+      u16(value.length);
+      b.add(value);
+    }
+
+    void text(int tag, String name, String value) => raw(tag, name, utf8.encode(value));
+    void integer(String name, int v) => raw(0x21, name, [v >> 24 & 0xFF, v >> 16 & 0xFF, v >> 8 & 0xFF, v & 0xFF]);
+    void member(String name) => text(0x4A, '', name); // memberAttrName
+    void begin(String name) => raw(0x34, name, const []); // begCollection
+    void end() => raw(0x37, '', const []); // endCollection
+
+    b.add([0x02, 0x00]); // IPP/2.0: the SELPHY refuses media-col in a 1.1 request
+    u16(validateOnly ? 0x0004 : 0x0002); // Validate-Job / Print-Job
+    b.add([requestId >> 24 & 0xFF, requestId >> 16 & 0xFF, requestId >> 8 & 0xFF, requestId & 0xFF]);
+    b.addByte(0x01); // operation-attributes-tag
+    text(0x47, 'attributes-charset', 'utf-8');
+    text(0x48, 'attributes-natural-language', 'en');
+    text(0x45, 'printer-uri', printerUri);
+    text(0x42, 'requesting-user-name', 'Photobooth');
+    text(0x42, 'job-name', jobName);
+    text(0x49, 'document-format', 'image/jpeg');
+    b.addByte(0x02); // job-attributes-tag
+    begin('media-col');
+    member('media-size');
+    begin('');
+    member('x-dimension');
+    integer('', postcardW);
+    member('y-dimension');
+    integer('', postcardH);
+    end();
+    for (final m in ['media-top-margin', 'media-bottom-margin', 'media-left-margin', 'media-right-margin']) {
+      member(m);
+      integer('', 0);
+    }
+    member('media-type');
+    text(0x44, '', 'photographic');
+    end();
+    text(0x44, 'print-scaling', 'fill');
+    integer('copies', 1);
+    b.addByte(0x03); // end-of-attributes-tag
+    return b.takeBytes();
+  }
 
   static Uint8List encodeGetAttributes(String printerUri, {int requestId = 1}) {
     final b = BytesBuilder();

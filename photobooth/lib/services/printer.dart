@@ -166,13 +166,21 @@ class PrintQueue extends ChangeNotifier {
   /// Tests send through this; null = the real printer ([_toPrinter]).
   final Future<String?> Function(String url, String path, bool fill)? _send;
 
-  Future<String?> _toPrinter(String url, String path, bool fill) => PrinterChannel.printFile(
-    url,
-    path,
-    fill: fill,
-    paper: _settings.printPaper,
-    direct: _settings.printFast && _settings.printPaper == PrintPaper.postcard,
-  );
+  /// A postcard to a printer saved by IP goes straight over IPP with the sheet fixed (100 × 148,
+  /// borderless, fill): AirPrint picked the SELPHY's bordered postcard now and then, and the card
+  /// came out shrunk with white edges. Anything else goes through AirPrint.
+  Future<String?> _toPrinter(String url, String path, bool fill) async {
+    if (Ipp.isDirect(url) && _settings.printPaper == PrintPaper.postcard) {
+      return Ipp.printPostcard(url, await File(path).readAsBytes());
+    }
+    return PrinterChannel.printFile(
+      url,
+      path,
+      fill: fill,
+      paper: _settings.printPaper,
+      direct: _settings.printFast && _settings.printPaper == PrintPaper.postcard,
+    );
+  }
 
   /// The newest finished job's send time (Settings → Máy in shows it).
   Duration? get lastSendTime => _jobs.reversed.map((j) => j.sendTime).nonNulls.firstOrNull;
