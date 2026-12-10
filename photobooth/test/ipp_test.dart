@@ -291,6 +291,14 @@ void main() {
     expect(Ipp.encodePrintJob('ipp://h/ipp/print', validateOnly: true).sublist(2, 4), [0x00, 0x04]);
   });
 
+  test('plainUrl: IP kept, ipps on 443 becomes plain ipp on 631, a Bonjour service name is not looked up', () async {
+    expect(await Ipp.plainUrl('ipp://192.168.3.15/ipp/print'), 'ipp://192.168.3.15:631/ipp/print');
+    expect(await Ipp.plainUrl('ipps://192.168.3.15:443/ipp/print'), 'ipp://192.168.3.15:631/ipp/print');
+    expect(await Ipp.plainUrl('ipps://localhost:443/ipp/print'), 'ipp://127.0.0.1:631/ipp/print');
+    expect(await Ipp.plainUrl('ipps://Canon%20SELPHY._ipps._tcp.local./'), isNull);
+    expect(await Ipp.plainUrl('http://192.168.3.15/'), isNull);
+  });
+
   group('printPostcard against a local fake printer', () {
     Future<(String?, List<int>, int)> run(List<int> statuses) async {
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);

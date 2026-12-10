@@ -201,6 +201,25 @@ abstract final class Ipp {
     };
   }
 
+  /// `ipp://<IPv4>:631<path>` for an ipp / ipps URL: the IP as is, or a host name (the SELPHY's
+  /// `CP1500….local.` from the AirPrint list) looked up to its IPv4 address. Plain IPP on 631:
+  /// the SELPHY serves it next to IPPS on 443. Null for anything else, or when the name does not
+  /// resolve in time.
+  static Future<String?> plainUrl(String url, {Duration timeout = const Duration(seconds: 5)}) async {
+    final u = Uri.tryParse(url);
+    if (u == null || (u.scheme != 'ipp' && u.scheme != 'ipps') || u.host.isEmpty) return null;
+    final path = u.path.isEmpty ? '/ipp/print' : u.path;
+    if (isIPv4(u.host)) return 'ipp://${u.host}:$port$path';
+    // A Bonjour service name ("Canon SELPHY._ipps._tcp.local.") is not a host name.
+    if (u.host.contains('._tcp') || u.host.contains(' ')) return null;
+    try {
+      final found = await InternetAddress.lookup(u.host, type: InternetAddressType.IPv4).timeout(timeout);
+      return found.isEmpty ? null : 'ipp://${found.first.address}:$port$path';
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Postcard in hundredths of a millimetre (IPP media-size).
   static const postcardW = 10000, postcardH = 14800;
 

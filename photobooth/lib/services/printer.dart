@@ -166,12 +166,15 @@ class PrintQueue extends ChangeNotifier {
   /// Tests send through this; null = the real printer ([_toPrinter]).
   final Future<String?> Function(String url, String path, bool fill)? _send;
 
-  /// A postcard to a printer saved by IP goes straight over IPP with the sheet fixed (100 × 148,
-  /// borderless, fill): AirPrint picked the SELPHY's bordered postcard now and then, and the card
-  /// came out shrunk with white edges. Anything else goes through AirPrint.
+  /// A postcard goes straight over IPP with the sheet fixed (100 × 148, borderless, fill):
+  /// AirPrint picked the SELPHY's bordered postcard now and then, and the card came out shrunk
+  /// with white edges. This holds for a printer saved by IP and for one picked from the AirPrint
+  /// list (`ipps://CP1500….local.:443/…`, looked up to its IP). Anything else, or a name that does
+  /// not resolve, goes through AirPrint.
   Future<String?> _toPrinter(String url, String path, bool fill) async {
-    if (Ipp.isDirect(url) && _settings.printPaper == PrintPaper.postcard) {
-      return Ipp.printPostcard(url, await File(path).readAsBytes());
+    if (_settings.printPaper == PrintPaper.postcard) {
+      final direct = await Ipp.plainUrl(url);
+      if (direct != null) return Ipp.printPostcard(direct, await File(path).readAsBytes());
     }
     return PrinterChannel.printFile(
       url,
