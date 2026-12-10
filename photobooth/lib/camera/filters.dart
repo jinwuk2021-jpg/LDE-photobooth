@@ -54,6 +54,31 @@ class FilmRecipe {
   final double halation;
   final double vignette;
   final double leak;
+
+  /// This recipe with only [amount] (0 … 1) of its film look: grain, leak, halation, vignette,
+  /// fade and the softened contrast scale down; colours (white balance, tints, saturation,
+  /// exposure) stay.
+  FilmRecipe withFilm(double amount) {
+    if (amount >= 1) return this;
+    final k = amount.clamp(0.0, 1.0);
+    return FilmRecipe(
+      temperature: temperature,
+      tint: tint,
+      saturation: saturation,
+      contrast: 1 + (contrast - 1) * k,
+      fade: fade * k,
+      shadowTint: shadowTint,
+      highlightTint: highlightTint,
+      mono: mono,
+      grain: grain * k,
+      grainSize: grainSize,
+      halation: halation * k,
+      vignette: vignette * k,
+      leak: leak * k,
+      channelMix: channelMix,
+      exposure: exposure,
+    );
+  }
 }
 
 /// The six filters guests pick from (Lensly names in brackets).
@@ -149,14 +174,20 @@ enum BoothFilter {
 
   /// Grain / vignette / halation / light leak for the native clip export. [seed]: the one the
   /// still was developed with ([seedFor]), so the leak lands on the same edge.
-  FilmLook look({double seed = 0, PhotoGrade grade = PhotoGrade.none}) => FilmLook(
-    grain: recipe.grain,
-    grainSize: recipe.grainSize,
-    vignette: (recipe.vignette + grade.vignette).clamp(0.0, 1.0),
-    halation: recipe.halation,
-    leak: recipe.leak,
-    seed: seed,
-  );
+  FilmLook look({double seed = 0, PhotoGrade grade = PhotoGrade.none}) {
+    final r = recipeFor(grade);
+    return FilmLook(
+      grain: r.grain,
+      grainSize: r.grainSize,
+      vignette: (r.vignette + grade.vignette).clamp(0.0, 1.0),
+      halation: r.halation,
+      leak: r.leak,
+      seed: seed,
+    );
+  }
+
+  /// The recipe as used under [grade] (its "Hiệu ứng phim" amount applied).
+  FilmRecipe recipeFor(PhotoGrade grade) => recipe.withFilm(grade.film);
 }
 
 /// Default LUT resolution. 17 is plenty for these soft curves.
@@ -210,13 +241,14 @@ List<double> gradeColor(FilmRecipe r, double red, double green, double blue) {
 LutData buildLut(BoothFilter filter, {int size = kLutSize, PhotoGrade grade = PhotoGrade.none}) {
   final out = Float32List(size * size * size * 3);
   final graded = !grade.colourNeutral;
+  final recipe = filter.recipeFor(grade);
   var k = 0;
   for (var b = 0; b < size; b++) {
     for (var g = 0; g < size; g++) {
       for (var r = 0; r < size; r++) {
         var rgb = [r / (size - 1), g / (size - 1), b / (size - 1)];
         if (graded) rgb = grade.apply(rgb[0], rgb[1], rgb[2]);
-        final c = gradeColor(filter.recipe, rgb[0], rgb[1], rgb[2]);
+        final c = gradeColor(recipe, rgb[0], rgb[1], rgb[2]);
         out[k++] = c[0];
         out[k++] = c[1];
         out[k++] = c[2];

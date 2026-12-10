@@ -20,6 +20,9 @@ class PhotoGrade {
     this.vibrance = 0,
     this.vignette = 0,
     this.corner = 0,
+    this.skin = 0,
+    this.film = 0,
+    this.sharpen = 0,
   });
 
   /// All in −1 … +1 (sliders show −100 … +100), except [vignette] 0 … 1 and [corner] 0 … [maxCorner].
@@ -43,10 +46,22 @@ class PhotoGrade {
   /// Photo window corner radius on the print, in card pixels (1200 × 1776 card).
   final double corner;
 
+  /// "Sáng da" 0 … 1: skin tones (orange hues) lighter, less yellow, a touch pinker. Works on the
+  /// colours alone (no face detection), so the preview, the print and the Live clip all get it.
+  final double skin;
+
+  /// "Hiệu ứng phim" 0 … 1: how much of the filters' film look (grain, light leak, halation,
+  /// vignette, faded blacks, soft contrast) is kept. 0, the default: clean and sharp, only the
+  /// filters' colours.
+  final double film;
+
+  /// "Độ nét" 0 … 1: unsharp mask on the photo (stills and preview).
+  final double sharpen;
+
   static const none = PhotoGrade();
   static const double maxCorner = 80;
 
-  bool get isNeutral => colourNeutral && vignette == 0 && corner == 0;
+  bool get isNeutral => colourNeutral && vignette == 0 && corner == 0 && film == 0 && sharpen == 0;
 
   /// No change to the colours (the LUTs stay the filters' own).
   bool get colourNeutral =>
@@ -58,7 +73,8 @@ class PhotoGrade {
       temperature == 0 &&
       tint == 0 &&
       saturation == 0 &&
-      vibrance == 0;
+      vibrance == 0 &&
+      skin == 0;
 
   PhotoGrade copyWith({
     double? exposure,
@@ -72,6 +88,9 @@ class PhotoGrade {
     double? vibrance,
     double? vignette,
     double? corner,
+    double? skin,
+    double? film,
+    double? sharpen,
   }) => PhotoGrade(
     exposure: exposure ?? this.exposure,
     brightness: brightness ?? this.brightness,
@@ -84,6 +103,9 @@ class PhotoGrade {
     vibrance: vibrance ?? this.vibrance,
     vignette: vignette ?? this.vignette,
     corner: corner ?? this.corner,
+    skin: skin ?? this.skin,
+    film: film ?? this.film,
+    sharpen: sharpen ?? this.sharpen,
   );
 
   Map<String, double> toJson() => {
@@ -98,6 +120,9 @@ class PhotoGrade {
     'vibrance': vibrance,
     'vignette': vignette,
     'corner': corner,
+    'skin': skin,
+    'film': film,
+    'sharpen': sharpen,
   };
 
   static PhotoGrade fromJson(Map<String, Object?> j) {
@@ -114,6 +139,9 @@ class PhotoGrade {
       vibrance: v('vibrance'),
       vignette: v('vignette', 0, 1),
       corner: v('corner', 0, maxCorner),
+      skin: v('skin', 0, 1),
+      film: v('film', 0, 1),
+      sharpen: v('sharpen', 0, 1),
     );
   }
 
@@ -173,6 +201,7 @@ class PhotoGrade {
       c = [for (final v in c) v + d];
     }
     c = [for (final v in c) v.clamp(0.0, 1.0)];
+    if (skin != 0) c = _brightenSkin(c, skin);
     // Saturation, then vibrance (weighted by how grey the colour still is).
     if (saturation != 0 || vibrance != 0) {
       final l = _luma(c);
@@ -181,6 +210,40 @@ class PhotoGrade {
       c = [for (final v in c) l + (v - l) * amount];
     }
     return [for (final v in c) v.clamp(0.0, 1.0)];
+  }
+
+  /// How much [c] looks like skin (0 … 1): an orange hue (about 5° … 55°), moderately saturated,
+  /// not too dark. Soft edges, so a 17³ LUT shows no bands.
+  static double skinWeight(List<double> c) {
+    final mx = c.reduce(math.max), mn = c.reduce(math.min);
+    if (mx <= 0 || c[0] < mx) return 0; // red is not the strongest: not skin
+    final d = mx - mn;
+    if (d <= 0) return 0;
+    final hue = 60 * (c[1] - c[2]) / d; // red max: −60 … 60
+    final sat = d / mx;
+    final l = _luma(c);
+    return _smoothstep(-5, 8, hue) *
+        (1 - _smoothstep(45, 62, hue)) *
+        _smoothstep(0.06, 0.16, sat) *
+        (1 - _smoothstep(0.7, 0.9, sat)) *
+        _smoothstep(0.08, 0.22, l);
+  }
+
+  /// Lighter, less yellow, a little pinker skin; strength [k] 0 … 1.
+  static List<double> _brightenSkin(List<double> c, double k) {
+    final w = skinWeight(c) * k;
+    if (w <= 0) return c;
+    // Lift the mid / dark skin only: skin already bright (under the booth's lights) is left as it
+    // is, so faces never wash out or glare.
+    final lift = 0.24 * w * (1 - _smoothstep(0.55, 0.85, _luma(c)));
+    var out = [for (final v in c) v + (1 - v) * lift];
+    // Less saturated (the yellow cast), then a touch of pink: less green, more blue.
+    final l = _luma(out);
+    out = [for (final v in out) l + (v - l) * (1 - 0.3 * w)];
+    out[0] += 0.008 * w;
+    out[1] -= 0.012 * w;
+    out[2] += 0.03 * w;
+    return [for (final v in out) v.clamp(0.0, 1.0)];
   }
 
   static double _luma(List<double> c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];

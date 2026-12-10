@@ -62,7 +62,7 @@ class FilmShaders {
   }
 
   /// Uniform layout (floats): 0,1 uSize · 2 lutSize · 3 grain · 4 grainSize ·
-  /// 5 vignette · 6 halation · 7 leak · 8 seed · 9 mono · 10 fast.
+  /// 5 vignette · 6 halation · 7 leak · 8 seed · 9 mono · 10 fast · 11 sharpen.
   /// Samplers: 0 input, 1 LUT.
   ui.FragmentShader configure(
     BoothFilter filter, {
@@ -73,8 +73,8 @@ class FilmShaders {
     PhotoGrade? grade,
     ui.Image? lut,
   }) {
-    final r = filter.recipe;
     final g = grade ?? _grade;
+    final r = filter.recipeFor(g);
     return program.fragmentShader()
       ..setFloat(0, size.width)
       ..setFloat(1, size.height)
@@ -87,6 +87,7 @@ class FilmShaders {
       ..setFloat(8, seed)
       ..setFloat(9, r.mono ? 1 : 0)
       ..setFloat(10, 0)
+      ..setFloat(11, g.sharpen)
       ..setImageSampler(0, input, filterQuality: FilterQuality.low)
       // Bilinear: a 17³ LUT sampled with nearest filtering bands visibly.
       ..setImageSampler(1, lut ?? luts[filter]!, filterQuality: FilterQuality.low);

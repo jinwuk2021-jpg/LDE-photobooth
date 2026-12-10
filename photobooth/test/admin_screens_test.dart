@@ -231,13 +231,13 @@ void main() {
       await settle(t);
       await shot(t, '2b-mau-anh');
       expect(find.text('Màu gốc'), findsOneWidget);
-      await t.drag(find.byType(Slider).at(5), const Offset(80, 0)); // Nhiệt độ → warmer
+      await t.drag(find.byType(Slider).at(0), const Offset(80, 0)); // Sáng da → up
       await settle(t);
       expect(find.text('Chưa áp dụng'), findsOneWidget);
       expect(b.settings.grade.isNeutral, isTrue, reason: 'nothing saved before "Áp dụng"');
       await t.tap(find.text('Áp dụng'));
       await settle(t);
-      expect(b.settings.grade.temperature, greaterThan(0));
+      expect(b.settings.grade.skin, greaterThan(0));
       expect(b.camera.grade, b.settings.grade);
       expect(find.text('Đang áp dụng'), findsOneWidget);
       await shot(t, '2c-mau-anh-ap-dung');

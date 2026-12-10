@@ -60,10 +60,69 @@ void main() {
     expect(PhotoGrade.decode('nonsense'), PhotoGrade.none);
     expect(PhotoGrade.decode('{"exposure": 9, "corner": 500}'), const PhotoGrade(exposure: 1, corner: PhotoGrade.maxCorner));
     final f = BoothFilter.values.first;
-    expect(f.look(grade: g).vignette, closeTo(f.recipe.vignette + 0.3, 1e-9));
+    // Hiệu ứng phim off (the default): only the grade's own vignette.
+    expect(f.look(grade: g).vignette, closeTo(0.3, 1e-9));
+    expect(f.look(grade: g.copyWith(film: 1)).vignette, closeTo(f.recipe.vignette + 0.3, 1e-9));
     // A warm grade warms every filter's LUT (mid grey entry).
     final plain = buildLut(f, size: 3).rgb, warm = buildLut(f, size: 3, grade: const PhotoGrade(temperature: 1)).rgb;
     const mid = (1 + 1 * 3 + 1 * 9) * 3;
     expect(warm[mid] - warm[mid + 2], greaterThan(plain[mid] - plain[mid + 2] + 0.05));
   });
+
+  group('sáng da, hiệu ứng phim, độ nét', () {
+    test('skin: a yellowish face gets lighter and less yellow; greys, blues and greens do not move', () {
+      const g = PhotoGrade(skin: 1);
+      final face = [0.62, 0.45, 0.30];
+      final out = g.apply(face[0], face[1], face[2]);
+      double luma(List<double> c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+      expect(luma(out), greaterThan(luma(face) + 0.04));
+      // Less yellow: blue closer to red.
+      expect(out[0] - out[2], lessThan(face[0] - face[2]));
+      for (final c in [
+        [0.5, 0.5, 0.5],
+        [0.2, 0.4, 0.8],
+        [0.3, 0.6, 0.3],
+      ]) {
+        final o = g.apply(c[0], c[1], c[2]);
+        for (var i = 0; i < 3; i++) {
+          expect(o[i], closeTo(c[i], 1e-9));
+        }
+      }
+    });
+
+    test('skin: an already bright face (booth lights) is left alone, no glare', () {
+      const g = PhotoGrade(skin: 1);
+      final bright = [0.97, 0.86, 0.76];
+      final out = g.apply(bright[0], bright[1], bright[2]);
+      double luma(List<double> c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+      // Not brighter (only the yellow cast eased), and nothing clipped to white.
+      expect(luma(out) - luma(bright), lessThan(0.01));
+      expect(out.every((v) => v < 0.99), isTrue);
+    });
+
+    test('film 0 (default): no grain, leak, halation, fade; colours kept. film 1: the recipe as is', () {
+      for (final f in BoothFilter.values) {
+        final clean = f.recipeFor(PhotoGrade.none);
+        expect(clean.grain, 0);
+        expect(clean.leak, 0);
+        expect(clean.halation, 0);
+        expect(clean.fade, 0);
+        expect(clean.vignette, 0);
+        expect(clean.contrast, 1);
+        expect(clean.temperature, f.recipe.temperature);
+        expect(clean.saturation, f.recipe.saturation);
+        expect(identical(f.recipeFor(const PhotoGrade(film: 1)), f.recipe), isTrue);
+      }
+    });
+
+    test('new fields survive save / load, old saves read as 0', () {
+      const g = PhotoGrade(skin: 0.4, film: 0.3, sharpen: 0.5);
+      expect(PhotoGrade.decode(g.encode()), g);
+      expect(PhotoGrade.decode('{"exposure":0.2}').film, 0);
+      expect(PhotoGrade.none.isNeutral, isTrue);
+      expect(const PhotoGrade(sharpen: 0.3).isNeutral, isFalse);
+      expect(const PhotoGrade(skin: 0.3).colourNeutral, isFalse);
+    });
+  });
 }
+

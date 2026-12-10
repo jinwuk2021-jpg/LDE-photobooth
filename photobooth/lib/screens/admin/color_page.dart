@@ -130,7 +130,7 @@ class _ColorPageState extends State<ColorPage> {
       final small = await rec.endRecording().toImage(w, h);
       base.dispose();
       if (!mounted) return small.dispose();
-      _setSample(small, shot.fromSony ? 'Ảnh mẫu vừa chụp (máy ảnh Sony)' : 'Ảnh mẫu vừa chụp (camera iPad)');
+      _setSample(small, shot.fromSony || shot.fromHdmi ? 'Ảnh mẫu vừa chụp (máy ảnh Sony)' : 'Ảnh mẫu vừa chụp (camera iPad)');
     } catch (e) {
       if (mounted) showToast(context, 'Chụp ảnh mẫu lỗi: $e', icon: Icons.error_outline);
     } finally {
@@ -325,6 +325,40 @@ class _ColorPageState extends State<ColorPage> {
       padding: const EdgeInsets.only(bottom: 40),
       children: [
         AdminCard(
+          title: 'Da & độ rõ',
+          icon: Icons.face_retouching_natural,
+          child: Column(
+            children: [
+              _GradeSlider(
+                'Sáng da',
+                g.skin,
+                (v) => '${(v * 100).round()}',
+                (v) => _change(g.copyWith(skin: v)),
+                min: 0,
+                hint: 'Da sáng hơn, bớt ám vàng; mặt đã đủ sáng dưới đèn thì giữ nguyên, không bị lóa',
+              ),
+              _GradeSlider(
+                'Độ nét',
+                g.sharpen,
+                (v) => '${(v * 100).round()}',
+                (v) => _change(g.copyWith(sharpen: v)),
+                min: 0,
+                hint: 'Khoảng 30–50 cho ảnh in rõ hơn',
+              ),
+              _GradeSlider(
+                'Hiệu ứng phim',
+                g.film,
+                (v) => v == 0 ? 'Tắt' : '${(v * 100).round()}',
+                (v) => _change(g.copyWith(film: v)),
+                min: 0,
+                hint: 'Hạt, loang sáng, mờ kiểu film. 0 = ảnh trong, rõ (chỉ giữ màu của filter)',
+                last: true,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        AdminCard(
           title: 'Ánh sáng',
           icon: Icons.wb_sunny_outlined,
           child: Column(
@@ -350,6 +384,7 @@ class _ColorPageState extends State<ColorPage> {
                 (v) => _change(g.copyWith(temperature: v)),
                 track: const [Color(0xFF4A8FE0), Color(0xFFEDE6D8), Color(0xFFE8A13A)],
                 ends: ('Lạnh', 'Ấm'),
+                hint: 'Ảnh ám vàng: kéo về phía Lạnh',
               ),
               _GradeSlider(
                 'Tông màu',

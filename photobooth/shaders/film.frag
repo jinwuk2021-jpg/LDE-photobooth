@@ -14,6 +14,7 @@ uniform float uLeak;       // 7   0..1
 uniform float uSeed;       // 8
 uniform float uMono;       // 9   1 = black & white
 uniform float uFast;       // 10  1 = live preview: halation from 4 directions instead of 8 (half the reads)
+uniform float uSharpen;    // 11  0..1 unsharp mask ("Độ nét")
 uniform sampler2D uTexture;  // input (preview / photo)
 uniform sampler2D uLut;      // (n*n) x n strip, x = r + b*n, y = g
 
@@ -46,6 +47,18 @@ void main() {
   vec2 uv = frag / uSize;
   vec4 src = texture(uTexture, uv);
   vec3 c = src.rgb;
+
+  // Sharpen: unsharp mask from the 4 neighbours (1 px), on luma only so edges get no colour
+  // fringes; strongest in the mid-tones so noise in the shadows is not pushed.
+  if (uSharpen > 0.0) {
+    vec2 px = 1.0 / uSize;
+    vec3 avg = (texture(uTexture, uv + vec2(px.x, 0.0)).rgb + texture(uTexture, uv - vec2(px.x, 0.0)).rgb +
+                texture(uTexture, uv + vec2(0.0, px.y)).rgb + texture(uTexture, uv - vec2(0.0, px.y)).rgb) * 0.25;
+    float d = luma(c) - luma(avg);
+    float l = luma(c);
+    float w = 0.35 + 0.65 * (1.0 - abs(l - 0.5) * 2.0);
+    c += clamp(d * uSharpen * 2.2 * w, -0.12, 0.12);
+  }
 
   // Halation: red-orange bloom bleeding from bright light sources.
   if (uHalation > 0.0) {
