@@ -117,7 +117,19 @@ final class BoothPrinter: NSObject, FlutterPlugin, UIPrintInteractionControllerD
   func printInteractionController(
     _ printInteractionController: UIPrintInteractionController, choosePaper paperList: [UIPrintPaper]
   ) -> UIPrintPaper {
-    UIPrintPaper.bestPaper(forPageSize: paperSize, withPapersFrom: paperList)
+    // The SELPHY lists postcard twice: with margins (2.5 / 3.7 mm, its default) and borderless.
+    // bestPaper(forPageSize:) takes the first, so the card was shrunk into the bordered area with
+    // white edges. Among the sheets of the asked size (within 2 mm), take the largest printable
+    // area: borderless when the printer has it.
+    let tolerance: CGFloat = 2 * 72 / 25.4
+    let sameSize = paperList.filter { paper in
+      let s = paper.paperSize
+      return abs(min(s.width, s.height) - paperSize.width) <= tolerance
+        && abs(max(s.width, s.height) - paperSize.height) <= tolerance
+    }
+    func area(_ p: UIPrintPaper) -> CGFloat { p.printableRect.width * p.printableRect.height }
+    if let best = sameSize.max(by: { area($0) < area($1) }) { return best }
+    return UIPrintPaper.bestPaper(forPageSize: paperSize, withPapersFrom: paperList)
   }
 
   static func topViewController() -> UIViewController? {

@@ -132,12 +132,14 @@ class PrintQueue extends ChangeNotifier {
     this.docs, {
     Future<bool> Function(String url)? reachable,
     Future<IppStatus?> Function(String url)? status,
+    Future<List<IppStatus>> Function()? scan,
     Future<String?> Function(String url, String path, bool fill)? send,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now,
        _reachable = reachable ?? PrinterChannel.reachable,
        // Tests that only fake [reachable] keep away from the network.
        _status = status ?? (reachable == null ? Ipp.statusOf : null),
+       _scan = scan ?? (reachable == null ? Ipp.scan : null),
        // A named parameter cannot be a private initializing formal.
        // ignore: prefer_initializing_formals
        _send = send;
@@ -152,6 +154,14 @@ class PrintQueue extends ChangeNotifier {
 
   /// Asks a printer saved by IP over IPP (state, paper, ink); null = only [_reachable] is used.
   final Future<IppStatus?> Function(String url)? _status;
+
+  /// Looks for printers on the network, to follow a printer saved by IP to its new address;
+  /// null = never (tests that only fake [reachable]).
+  final Future<List<IppStatus>> Function()? _scan;
+  DateTime? _lastScan;
+
+  /// Gap between two network scans while a printer saved by IP stays silent.
+  static const scanEvery = Duration(minutes: 1);
 
   /// Tests send through this; null = the real printer ([_toPrinter]).
   final Future<String?> Function(String url, String path, bool fill)? _send;
@@ -274,7 +284,8 @@ class PrintQueue extends ChangeNotifier {
     if (!_settings.printing) return;
     final url = _settings.printerUrl;
     if (url == null || _busy) return;
-    final answers = await _ask(url);
+    var answers = await _ask(url);
+    if (!answers) answers = await _follow(url);
     if (answers) lastSeen = DateTime.now();
     final ok = answers && !printerBlocked;
     if (ok != printerOk) {
@@ -282,6 +293,25 @@ class PrintQueue extends ChangeNotifier {
       notifyListeners();
     }
     if (ok) await _pump();
+  }
+
+  /// A printer saved by IP that went silent may only have a new address (another Wi-Fi, the router
+  /// handed out a new IP). Scans the network (at most every [scanEvery]) and, when the same printer
+  /// (same model, or the only printer there) answers elsewhere, saves its new address.
+  Future<bool> _follow(String url) async {
+    final scan = _scan;
+    if (scan == null || !Ipp.isDirect(url)) return false;
+    final now = _now();
+    if (_lastScan != null && now.difference(_lastScan!) < scanEvery) return false;
+    _lastScan = now;
+    final found = await scan().catchError((_) => <IppStatus>[]);
+    final model = printerModel;
+    final same = model == null ? found : found.where((s) => s.model == model).toList();
+    if (same.length != 1 || same.single.url == url) return false;
+    final st = same.single;
+    await _settings.setPrinter(st.url, st.model == null ? 'Máy in ${st.host}' : '${st.model} · ${st.host}');
+    _note(st);
+    return true;
   }
 
   /// Whether the printer answers. A printer saved by IP is asked over IPP, which also says whether

@@ -214,6 +214,66 @@ void main() {
         q.dispose();
       });
     });
+
+    test('printer moved to a new IP (another Wi-Fi): found by a scan, saved, the job prints', () {
+      fakeAsync((async) {
+        final sent = <String>[];
+        var scans = 0;
+        const moved = IppStatus(host: '192.168.3.15', path: '/ipp/print', model: 'Canon SELPHY CP1500', state: 3);
+        final q = PrintQueue(
+          prefs,
+          settings,
+          docs,
+          reachable: (url) async => url == moved.url,
+          status: (url) async => url == moved.url ? moved : null,
+          scan: () async {
+            scans++;
+            return [moved];
+          },
+          send: (url, path, _) async {
+            sent.add(url);
+            return null;
+          },
+        )..start(watchLifecycle: false);
+        async.flushMicrotasks();
+        expect(scans, 1);
+        expect(settings.printerUrl, moved.url);
+        expect(settings.printerName, 'Canon SELPHY CP1500 · 192.168.3.15');
+        expect(q.printerOk, isTrue);
+        q.add(card('a.jpg'));
+        async.flushMicrotasks();
+        expect(sent, [moved.url]);
+        q.dispose();
+      });
+    });
+
+    test('printer off: scans at most once a minute, keeps the saved IP; another model is not taken', () {
+      fakeAsync((async) {
+        var scans = 0;
+        final q = PrintQueue(
+          prefs,
+          settings,
+          docs,
+          reachable: (_) async => false,
+          status: (_) async => null,
+          scan: () async {
+            scans++;
+            return [const IppStatus(host: '192.168.3.20', path: '/ipp/print', model: 'Other Printer')];
+          },
+          send: (_, _, _) async => null,
+          now: () => DateTime(2026, 12, 10).add(async.elapsed),
+        )..printerModel = 'Canon SELPHY CP1500';
+        q.start(watchLifecycle: false);
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 50)); // offline checks every 15 s
+        expect(scans, 1);
+        async.elapse(const Duration(seconds: 20));
+        expect(scans, 2);
+        expect(settings.printerUrl, 'ipp://192.168.8.50/ipp/print');
+        expect(q.printerOk, isFalse);
+        q.dispose();
+      });
+    });
   });
 
   // The test binding fakes every HttpClient (status 400): this one talks to a real local server.
@@ -245,10 +305,7 @@ void main() {
       expect(st?.problem, isNull);
       expect(await Ipp.query('127.0.0.1', '/nope', port: port), isNull);
       await server.close(force: true);
-      expect(
-        await Ipp.query('127.0.0.1', '/ipp/print', port: port, timeout: const Duration(seconds: 1)),
-        isNull,
-      );
+      expect(await Ipp.query('127.0.0.1', '/ipp/print', port: port, timeout: const Duration(seconds: 1)), isNull);
     }, _RealHttp()),
   );
 }
