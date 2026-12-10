@@ -10,33 +10,56 @@ không cần build lại app.
 - [ ] Bộ giấy và mực **cỡ Postcard** (KP-108IN: 108 tờ + 3 hộp mực, mỗi hộp mực đủ 36 tờ)
 - [ ] Khay giấy cỡ Postcard (khay đi kèm máy)
 - [ ] iPad đã cài bản app mới nhất (Claude cài khi iPad cắm cáp vào Mac)
-- [ ] iPhone làm điểm phát (hotspot)
+- [ ] Bộ phát Wi‑Fi xách tay (travel router) + nguồn/sạc dự phòng cho nó, và nguồn internet cho nó (SIM 4G, Wi‑Fi
+  của địa điểm, hoặc cáp mạng). Không có bộ phát thì dùng hotspot iPhone (mục 1b), kém ổn định hơn.
 
-## 1. Đưa SELPHY vào chung mạng với iPad
+## 1. Đưa SELPHY vào chung mạng với iPad (bộ phát Wi‑Fi xách tay)
 
-- [ ] iPhone: Cài đặt → Điểm truy cập cá nhân → bật **Tối đa hoá tương thích** (để phát sóng 2.4 GHz)
-- [ ] SELPHY: Menu → Cài đặt Wi‑Fi → Kết nối Wi‑Fi → chọn tên hotspot của iPhone → nhập mật khẩu
+Vì sao dùng bộ phát riêng: hotspot iPhone hay ngắt khi iPhone khoá màn hình, và dò máy in theo tên (Bonjour)
+qua hotspot rất chập chờn. Bộ phát riêng + **IP cố định cho SELPHY** + app in thẳng theo IP thì không phải dò tên nữa.
+
+- [ ] Bộ phát: cắm nguồn, bật **sóng 2.4 GHz** (SELPHY chỉ bắt 2.4 GHz). Đặt tên Wi‑Fi và mật khẩu dễ gõ.
+  Nếu bộ phát có 2 sóng chung một tên (band steering / smart connect), tách thành 2 tên hoặc tắt 5 GHz.
+- [ ] Bộ phát: cho nó internet (SIM 4G, chế độ repeater bắt Wi‑Fi địa điểm, hoặc cắm cáp mạng) để iPad upload được ảnh
+- [ ] SELPHY: Menu → Cài đặt Wi‑Fi → Kết nối Wi‑Fi → chọn Wi‑Fi của bộ phát → nhập mật khẩu
   (**không** dùng chế độ "Kết nối trực tiếp", vì iPad sẽ mất internet và không upload được)
 - [ ] SELPHY: Cài đặt → Cài đặt máy in → **Tiết kiệm điện (Power Saving): Tắt**. Mặc định máy tự tắt sau ~5 phút
   không dùng, đây là lý do hay gặp nhất khiến app "mất" máy in giữa sự kiện. (Tên mục có thể khác chút tuỳ ngôn ngữ máy.)
 - [ ] Cắm SELPHY vào nguồn điện, không chạy pin
-- [ ] iPhone làm hotspot: cắm sạc, để màn hình sáng hoặc ở trang Điểm truy cập cá nhân (hotspot ít bị ngắt hơn)
-- [ ] iPad vào cùng hotspot đó
+- [ ] **IP cố định cho SELPHY**: vào trang quản lý bộ phát (thường in ở mặt dưới máy, ví dụ `192.168.8.1` hoặc
+  `192.168.0.1`) → mục Clients / DHCP / LAN → tìm máy tên Canon/SELPHY → **Reserve / Gán IP cố định**
+  (DHCP reservation, Address reservation, Static lease: tuỳ hãng gọi). Ghi IP đó lại: ____________
+  Không làm bước này thì IP có thể đổi sau khi tắt/bật, lúc đó vào app bấm **Quét mạng tìm máy in** là xong.
+- [ ] iPad vào cùng Wi‑Fi đó. Nếu iPad còn nhớ hotspot iPhone thì tắt "Tự động kết nối" với hotspot để iPad khỏi nhảy mạng.
 - [ ] Thử ngoài app trước: mở app Ảnh trên iPad → chọn 1 ảnh → Chia sẻ → In → xem SELPHY có hiện trong danh sách và in được không
-  - Không thấy máy in: tắt/bật lại SELPHY, kiểm tra iPhone và SELPHY cùng mạng, thử tắt rồi bật lại hotspot
+  - Không thấy máy in: tắt/bật lại SELPHY, kiểm tra SELPHY và iPad cùng một Wi‑Fi
+
+### 1b. Không có bộ phát: hotspot iPhone
+
+- [ ] iPhone: Cài đặt → Điểm truy cập cá nhân → bật **Tối đa hoá tương thích** (để phát sóng 2.4 GHz)
+- [ ] SELPHY và iPad vào hotspot đó; Tiết kiệm điện của SELPHY tắt như trên
+- [ ] iPhone cắm sạc, để màn hình sáng hoặc ở trang Điểm truy cập cá nhân (hotspot ít bị ngắt hơn)
 
 ## 2. Cài đặt trong app
 
 Mở admin: giữ nút bánh răng ⚙ ở góc trên bên phải màn chờ 3 giây (vòng vàng chạy đầy).
 
 - [ ] Trang **Máy in** → thẻ **Khi in**: **Tự in khi khách bấm In** đang bật (bật sẵn)
-- [ ] **Tìm máy in AirPrint** (hoặc **Chọn máy khác**) → chọn SELPHY. Không thấy máy thì nhập IP ở thẻ **Kết nối thủ công bằng IP**
-  (nếu iPad hỏi quyền "Mạng cục bộ" thì bấm **Cho phép**)
+- [ ] Thẻ **Kết nối thủ công bằng IP** (nên dùng, ổn định nhất): nhập IP cố định của SELPHY → **Kết nối**,
+  hoặc bấm **Quét mạng tìm máy in** → chọn Canon SELPHY CP1500 trong danh sách.
+  App hỏi máy in trước khi lưu: IP sai hoặc máy in không trả lời thì **không** lưu và báo lỗi.
+  Tên máy in hiện thành "Canon SELPHY CP1500 · <IP>". (Nếu iPad hỏi quyền "Mạng cục bộ" thì bấm **Cho phép**.)
+- [ ] Cách cũ, dùng khi không có bộ phát: **Tìm máy in AirPrint** → chọn SELPHY (dò theo tên, kém ổn định hơn)
 - [ ] Góc trên bên phải trang hiện nhãn xanh **Sẵn sàng**; thẻ **Kiểm tra nhanh**: **Máy in phản hồi** có số ms
 - [ ] Thanh bên trái: chấm xanh cạnh **Máy in**
 
 App tự giữ kết nối: hỏi máy in mỗi 15 giây khi không thấy (mỗi 60 giây khi đang ổn), và hỏi lại ngay khi mở
 lại app (chỉ để biết máy in còn đó, **không** tự gửi lại gì).
+
+Khi lưu máy in theo IP, app còn đọc được trạng thái của máy: **hết giấy, hết mực, kẹt giấy, nắp mở** hiện ngay
+trên nhãn trạng thái ở trang Máy in (đỏ). Lúc đó app **không gửi** tấm nào, các tấm giữ ở **Chờ in**; thêm giấy /
+thay hộp mực xong là app tự in tiếp (chưa có gì được gửi nên không lo in trùng). Tấm chờ quá 15 phút thì thôi, bấm
+**In lại** nếu vẫn cần. "Sắp hết mực/giấy" chỉ hiện để biết, vẫn in bình thường.
 
 Hàng đợi in: in lần lượt từng tấm theo thứ tự bấm. Tấm nào lỗi (máy in tắt / mất kết nối, hết giấy, kẹt giấy,
 không phản hồi sau 3 phút) thì **dừng ở đó, chỉ báo Lỗi** kèm lý do trong **Lịch sử in**; các tấm sau vẫn in bình

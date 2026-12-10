@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../../booth/booth.dart';
 import '../../booth/frames.dart';
 import '../../booth/print_layout.dart';
+import '../../services/ipp.dart';
 import '../../services/printer.dart';
 import '../../services/settings.dart';
 import '../../ui/lux.dart';
@@ -23,6 +24,8 @@ class PrinterPage extends StatefulWidget {
 class _PrinterPageState extends State<PrinterPage> {
   late final _ip = TextEditingController(text: _ipOf(widget.booth.settings.printerUrl) ?? '');
   bool _checking = false;
+  bool _connecting = false;
+  bool _scanning = false;
 
   Booth get b => widget.booth;
 
@@ -55,21 +58,82 @@ class _PrinterPageState extends State<PrinterPage> {
     final picked = await PrinterChannel.pick();
     if (picked == null) return;
     await b.settings.setPrinter(picked.$1, picked.$2);
+    b.prints.forget(); // the old printer's state says nothing about this one
     b.prints.resume();
     await _check(toast: false);
     if (mounted) showToast(context, 'Đã chọn ${picked.$2}');
   }
 
+  /// Saves the printer at [ip]: asked over IPP first, so the right resource path and the printer's
+  /// own name are stored, and a wrong IP is not saved.
   Future<void> _connectIp() async {
     final ip = _ip.text.trim();
-    if (!RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(ip)) {
-      showToast(context, 'IP không hợp lệ (ví dụ 192.168.0.23)', icon: Icons.error_outline);
+    if (!Ipp.isIPv4(ip)) {
+      showToast(context, 'IP không hợp lệ (ví dụ 192.168.8.50)', icon: Icons.error_outline);
       return;
     }
     FocusScope.of(context).unfocus();
-    await b.settings.setPrinter('ipp://$ip/ipp/print', 'Máy in $ip');
+    setState(() => _connecting = true);
+    final st = await Ipp.find(ip);
+    // IPP closed but the port open: an AirPrint printer still takes jobs on the usual path.
+    final portOpen = st == null && await PrinterChannel.reachable('ipp://$ip/ipp/print');
+    if (!mounted) return;
+    setState(() => _connecting = false);
+    if (st == null && !portOpen) {
+      showToast(
+        context,
+        'Không thấy máy in ở $ip. Kiểm tra máy in đang bật và vào cùng Wi-Fi với iPad',
+        icon: Icons.error_outline,
+      );
+      return;
+    }
+    await _save(st?.url ?? 'ipp://$ip/ipp/print', _label(st, ip));
+  }
+
+  static String _label(IppStatus? st, String ip) => st?.model == null ? 'Máy in $ip' : '${st!.model} · $ip';
+
+  Future<void> _save(String url, String name) async {
+    await b.settings.setPrinter(url, name);
+    _ip.text = _ipOf(url) ?? _ip.text;
+    b.prints.forget(); // the old printer's state says nothing about this one
     b.prints.resume();
-    await _check();
+    await _check(toast: false);
+    if (mounted) showToast(context, 'Đã chọn $name');
+  }
+
+  /// Finds IPP printers on the iPad's Wi-Fi (the travel router's /24) and lets staff pick one.
+  Future<void> _scan() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _scanning = true);
+    final found = await Ipp.scan();
+    if (!mounted) return;
+    setState(() => _scanning = false);
+    if (found.isEmpty) {
+      showToast(
+        context,
+        'Không thấy máy in nào trong mạng. Kiểm tra máy in đã vào Wi-Fi của bộ phát và không ngủ',
+        icon: Icons.error_outline,
+      );
+      return;
+    }
+    await showSheet<void>(
+      context,
+      title: 'Máy in trong mạng',
+      body: (ctx) => Column(
+        children: [
+          for (final st in found)
+            SheetRow(
+              icon: Icons.print_outlined,
+              title: st.model ?? 'Máy in',
+              subtitle: '${st.host}${st.problem == null ? '' : ' · ${st.problem}'}',
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _save(st.url, _label(st, st.host));
+              },
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _forget() async {
@@ -112,6 +176,7 @@ class _PrinterPageState extends State<PrinterPage> {
         ? ('Chưa chọn máy in', PillKind.none)
         : switch (q.printerOk) {
             true => ('Sẵn sàng', PillKind.ok),
+            false when q.printerBlocked => (q.printerNote ?? 'Máy in báo lỗi', PillKind.bad),
             false => ('Mất kết nối', PillKind.bad),
             null => ('Đang kiểm tra…', PillKind.wait),
           };
@@ -163,7 +228,14 @@ class _PrinterPageState extends State<PrinterPage> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                if (off)
+                if (off && q.printerBlocked)
+                  AlertBox(
+                    Text(
+                      'Máy in báo: ${q.printerNote ?? 'lỗi'}. Xử lý xong (thêm giấy, thay hộp mực, đóng nắp) '
+                      'app tự in tiếp các tấm đang chờ.',
+                    ),
+                  )
+                else if (off)
                   const AlertBox(
                     Text(
                       'Không liên lạc được máy in. Kiểm tra máy đang bật, không ở chế độ ngủ và đang vào '
@@ -178,6 +250,10 @@ class _PrinterPageState extends State<PrinterPage> {
                         : 'Đang hỏi máy in…',
                     style: hintStyle(),
                   ),
+                if (!off && q.printerNote != null) ...[
+                  const SizedBox(height: 6),
+                  Text('Máy in báo: ${q.printerNote}', style: hintStyle().copyWith(color: Lux.champagneLight)),
+                ],
                 const SizedBox(height: 16),
                 Row(
                   children: [
@@ -235,8 +311,22 @@ class _PrinterPageState extends State<PrinterPage> {
                 ),
               ),
               const SizedBox(width: 12),
-              GoldButton(label: 'Kết nối', width: 130, height: 60, fontSize: 19, onPressed: _connectIp),
+              GoldButton(
+                label: _connecting ? 'Đang thử…' : 'Kết nối',
+                width: 150,
+                height: 60,
+                fontSize: 19,
+                onPressed: _connecting || _scanning ? null : _connectIp,
+              ),
             ],
+          ),
+          const SizedBox(height: 12),
+          LineButton(
+            label: _scanning ? 'Đang quét mạng…' : 'Quét mạng tìm máy in',
+            icon: Icons.wifi_find,
+            height: 56,
+            fontSize: 18,
+            onPressed: _scanning || _connecting ? null : _scan,
           ),
           const SizedBox(height: 12),
           Text.rich(
@@ -254,8 +344,9 @@ class _PrinterPageState extends State<PrinterPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'IP xem trong mục thông tin Wi-Fi trên màn hình SELPHY. Nên đặt IP cố định cho máy in trên '
-            'hotspot/router để lần sau khỏi nhập lại.',
+            'Nên dùng cách này với bộ phát Wi-Fi riêng: ổn định hơn "Tìm máy in AirPrint" vì không phải '
+            'dò tên máy qua mạng mỗi lần in. Đặt IP cố định cho máy in trong trang quản lý của bộ phát '
+            '(DHCP reservation) để IP không đổi. IP xem trong mục thông tin Wi-Fi trên SELPHY, hoặc bấm Quét mạng.',
             style: hintStyle(),
           ),
         ],

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ipp.dart';
 import 'settings.dart';
 
 /// Native side: ios/Runner/BoothPrinter.swift (UIPrinterPickerController, UIPrintInteractionController).
@@ -110,8 +111,10 @@ class PrintJob {
 
 /// Sends prints one by one: the next job goes only after the previous one's completion handler ran.
 ///
-/// AirPrint keeps no open connection: each job finds the printer again by its saved URL (the
-/// Bonjour name when picked from the list, so a new IP address on the hotspot does not matter).
+/// AirPrint keeps no open connection: each job finds the printer again by its saved URL: the
+/// Bonjour name when picked from the list (looked up again on every job, flaky on a phone hotspot),
+/// or `ipp://<IP>/…` when saved by IP (no lookup; with a fixed IP on a travel router, the steady
+/// choice). A printer saved by IP is also asked over IPP ([Ipp]) for paper / ink / jam.
 /// What goes wrong is the printer being asleep, off or off the network at that moment, so:
 /// - a watchdog asks the printer every [offlineEvery] while it does not answer (every
 ///   [onlineEvery] while it does), from launch on, and again when the app comes back to the front;
@@ -128,10 +131,13 @@ class PrintQueue extends ChangeNotifier {
     this._settings,
     this.docs, {
     Future<bool> Function(String url)? reachable,
+    Future<IppStatus?> Function(String url)? status,
     Future<String?> Function(String url, String path, bool fill)? send,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now,
        _reachable = reachable ?? PrinterChannel.reachable,
+       // Tests that only fake [reachable] keep away from the network.
+       _status = status ?? (reachable == null ? Ipp.statusOf : null),
        // A named parameter cannot be a private initializing formal.
        // ignore: prefer_initializing_formals
        _send = send;
@@ -143,6 +149,9 @@ class PrintQueue extends ChangeNotifier {
   final DateTime Function() _now;
   final BoothSettings _settings;
   final Future<bool> Function(String url) _reachable;
+
+  /// Asks a printer saved by IP over IPP (state, paper, ink); null = only [_reachable] is used.
+  final Future<IppStatus?> Function(String url)? _status;
 
   /// Tests send through this; null = the real printer ([_toPrinter]).
   final Future<String?> Function(String url, String path, bool fill)? _send;
@@ -181,6 +190,15 @@ class PrintQueue extends ChangeNotifier {
 
   /// How long the printer took to answer the last time it did.
   Duration? lastLatency;
+
+  /// What the printer reports as wrong ("Hết giấy", "Kẹt giấy"…), when saved by IP; null = nothing.
+  String? printerNote;
+
+  /// The printer's own name (printer-make-and-model), when saved by IP and it answered.
+  String? printerModel;
+
+  /// [printerNote] stops any sheet from coming out: jobs are not sent while it lasts.
+  bool printerBlocked = false;
 
   /// Newest first, the last 50.
   List<PrintJob> get jobs => _jobs.reversed.toList();
@@ -256,8 +274,9 @@ class PrintQueue extends ChangeNotifier {
     if (!_settings.printing) return;
     final url = _settings.printerUrl;
     if (url == null || _busy) return;
-    final ok = await _ask(url);
-    if (ok) lastSeen = DateTime.now();
+    final answers = await _ask(url);
+    if (answers) lastSeen = DateTime.now();
+    final ok = answers && !printerBlocked;
     if (ok != printerOk) {
       printerOk = ok;
       notifyListeners();
@@ -265,14 +284,41 @@ class PrintQueue extends ChangeNotifier {
     if (ok) await _pump();
   }
 
+  /// Whether the printer answers. A printer saved by IP is asked over IPP, which also says whether
+  /// it can print right now ([printerNote], [printerBlocked]); one saved by its Bonjour name only
+  /// gets a connection test.
   Future<bool> _ask(String url) async {
     final sw = Stopwatch()..start();
-    final ok = await _reachable(url)
-        .then<bool>((v) => v)
-        .timeout(contactTimeout, onTimeout: () => false)
-        .catchError((_) => false);
+    final status = _status;
+    bool ok;
+    if (status != null && Ipp.isDirect(url)) {
+      final st = await status(url)
+          .then<IppStatus?>((v) => v)
+          .timeout(contactTimeout, onTimeout: () => null)
+          .catchError((_) => null);
+      // Some printers keep IPP closed while the port answers: the connection test still counts.
+      ok = st != null || await _reachable(url).timeout(contactTimeout, onTimeout: () => false).catchError((_) => false);
+      _note(st);
+    } else {
+      ok = await _reachable(url)
+          .then<bool>((v) => v)
+          .timeout(contactTimeout, onTimeout: () => false)
+          .catchError((_) => false);
+      _note(null);
+    }
     if (ok) lastLatency = sw.elapsed;
     return ok;
+  }
+
+  void _note(IppStatus? st) {
+    final note = st?.problem;
+    final blocked = st?.blocking ?? false;
+    final model = st?.model ?? printerModel;
+    if (note == printerNote && blocked == printerBlocked && model == printerModel) return;
+    printerNote = note;
+    printerBlocked = blocked;
+    printerModel = model;
+    notifyListeners();
   }
 
   /// Every failed job goes again ("Thử lại lỗi").
@@ -292,6 +338,9 @@ class PrintQueue extends ChangeNotifier {
     printerOk = null;
     lastSeen = null;
     lastLatency = null;
+    printerNote = null;
+    printerModel = null;
+    printerBlocked = false;
     notifyListeners();
   }
 
@@ -336,6 +385,16 @@ class PrintQueue extends ChangeNotifier {
       // "In lại" once the printer is back); the queue goes on with the next one.
       error = notConnected;
       printerOk = false;
+    } else if (printerBlocked) {
+      // Out of paper / ink, jammed, cover open: nothing is sent (it would only hang until the
+      // timeout). Nothing has left the iPad either, so the job keeps waiting and the watchdog
+      // sends it once the printer is fixed ([maxWait] still applies).
+      job.error = 'Đang chờ: ${printerNote ?? 'máy in báo lỗi'}. Xử lý xong sẽ tự in';
+      printerOk = false;
+      lastSeen = DateTime.now();
+      _busy = false;
+      _save();
+      return;
     } else {
       lastSeen = DateTime.now();
       job

@@ -43,10 +43,11 @@ bật / tắt trong admin → **Khung ảnh** (luôn còn ít nhất 1 khung).
 
 ## Checklist trước sự kiện
 
-1. Bật điểm phát cá nhân trên iPhone, bật **Tối đa hoá tương thích** (2.4GHz). SELPHY và iPad cùng vào mạng đó.
+1. Bật bộ phát Wi‑Fi xách tay (sóng 2.4 GHz). SELPHY và iPad cùng vào mạng đó, SELPHY có IP cố định
+   (không có bộ phát thì dùng hotspot iPhone, bật **Tối đa hoá tương thích**).
 2. Máy ảnh Sony a6300 (nếu dùng): cắm cáp, làm theo [docs/SONY_A6300_TODO.md](docs/SONY_A6300_TODO.md).
    Không cắm máy ảnh thì app tự chụp bằng camera iPad.
-3. Mở admin → bật **In ảnh cho khách** → **Chọn máy in** → **In thử** từng khung. Làm theo [docs/SELPHY_TODO.md](docs/SELPHY_TODO.md).
+3. Mở admin → **Máy in** → nhập IP của SELPHY (hoặc **Quét mạng tìm máy in**) → **In thử** từng khung. Làm theo [docs/SELPHY_TODO.md](docs/SELPHY_TODO.md).
 4. Chụp thử một lượt. Quét QR bằng điện thoại có cài Lensly và một điện thoại không cài: phải xem được ảnh in, 4 ảnh,
    4 clip, và tải về được. Ở góc màn chờ phải hiện "đã lên hết".
 5. Vào admin sửa **tiêu đề** và **dòng ngày**. Chọn mức **làm mịn da**.
