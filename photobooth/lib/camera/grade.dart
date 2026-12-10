@@ -233,13 +233,13 @@ class PhotoGrade {
   static List<double> _brightenSkin(List<double> c, double k) {
     final w = skinWeight(c) * k;
     if (w <= 0) return c;
-    // Lift the mid / dark skin only: skin already bright (under the booth's lights) is left as it
-    // is, so faces never wash out or glare.
-    final lift = 0.24 * w * (1 - _smoothstep(0.55, 0.85, _luma(c)));
+    // Lift the dark / mid skin only, gently: skin from mid-bright up (under the booth's lights) is
+    // left as it is, so faces never wash out or glare even with the slider at 100.
+    final lift = 0.14 * w * (1 - _smoothstep(0.4, 0.68, _luma(c)));
     var out = [for (final v in c) v + (1 - v) * lift];
     // Less saturated (the yellow cast), then a touch of pink: less green, more blue.
     final l = _luma(out);
-    out = [for (final v in out) l + (v - l) * (1 - 0.3 * w)];
+    out = [for (final v in out) l + (v - l) * (1 - 0.2 * w)];
     out[0] += 0.008 * w;
     out[1] -= 0.012 * w;
     out[2] += 0.03 * w;

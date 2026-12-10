@@ -92,12 +92,29 @@ void main() {
 
     test('skin: an already bright face (booth lights) is left alone, no glare', () {
       const g = PhotoGrade(skin: 1);
-      final bright = [0.97, 0.86, 0.76];
-      final out = g.apply(bright[0], bright[1], bright[2]);
       double luma(List<double> c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
-      // Not brighter (only the yellow cast eased), and nothing clipped to white.
-      expect(luma(out) - luma(bright), lessThan(0.01));
-      expect(out.every((v) => v < 0.99), isTrue);
+      for (final bright in [
+        [0.97, 0.86, 0.76],
+        [0.85, 0.68, 0.55], // mid-bright face: also not lifted
+      ]) {
+        final out = g.apply(bright[0], bright[1], bright[2]);
+        // Not brighter (only the yellow cast eased), and nothing clipped to white.
+        expect(luma(out) - luma(bright), lessThan(0.01));
+        expect(out.every((v) => v < 0.99), isTrue);
+      }
+    });
+
+    test('skin at 100: a mid face is lifted gently, never more than 0.1', () {
+      const g = PhotoGrade(skin: 1);
+      double luma(List<double> c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+      for (final face in [
+        [0.62, 0.45, 0.30],
+        [0.45, 0.32, 0.22],
+        [0.75, 0.56, 0.42],
+      ]) {
+        final out = g.apply(face[0], face[1], face[2]);
+        expect(luma(out) - luma(face), lessThan(0.1));
+      }
     });
 
     test('film 0 (default): no grain, leak, halation, fade; colours kept. film 1: the recipe as is', () {
