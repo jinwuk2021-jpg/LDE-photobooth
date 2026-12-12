@@ -246,9 +246,11 @@ LutData buildLut(BoothFilter filter, {int size = kLutSize, PhotoGrade grade = Ph
   for (var b = 0; b < size; b++) {
     for (var g = 0; g < size; g++) {
       for (var r = 0; r < size; r++) {
-        var rgb = [r / (size - 1), g / (size - 1), b / (size - 1)];
+        final input = [r / (size - 1), g / (size - 1), b / (size - 1)];
+        var rgb = input;
         if (graded) rgb = grade.apply(rgb[0], rgb[1], rgb[2]);
-        final c = gradeColor(recipe, rgb[0], rgb[1], rgb[2]);
+        // Faces kept in the natural skin range whatever the grade and filter did (no red faces).
+        final c = PhotoGrade.keepSkin(input, gradeColor(recipe, rgb[0], rgb[1], rgb[2]));
         out[k++] = c[0];
         out[k++] = c[1];
         out[k++] = c[2];

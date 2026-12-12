@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photobooth/camera/filters.dart';
 import 'package:photobooth/camera/grade.dart';
@@ -7,7 +9,11 @@ void main() {
   List<double> on(PhotoGrade g, [List<double> c = grey]) => g.apply(c[0], c[1], c[2]);
 
   test('neutral grade changes nothing, and the LUT stays the filter\'s own', () {
-    for (final c in [grey, const [0.1, 0.4, 0.9], const [1.0, 0.0, 0.3]]) {
+    for (final c in [
+      grey,
+      const [0.1, 0.4, 0.9],
+      const [1.0, 0.0, 0.3],
+    ]) {
       final out = on(PhotoGrade.none, c);
       for (var i = 0; i < 3; i++) {
         expect(out[i], closeTo(c[i], 1e-9));
@@ -15,8 +21,11 @@ void main() {
     }
     final f = BoothFilter.values.first;
     expect(buildLut(f, grade: PhotoGrade.none).rgb, buildLut(f).rgb);
-    expect(buildLut(f, grade: const PhotoGrade(vignette: 0.5, corner: 30)).rgb, buildLut(f).rgb,
-        reason: 'vignette and corners are not colours');
+    expect(
+      buildLut(f, grade: const PhotoGrade(vignette: 0.5, corner: 30)).rgb,
+      buildLut(f).rgb,
+      reason: 'vignette and corners are not colours',
+    );
   });
 
   test('each slider moves the picture the way its name says', () {
@@ -58,7 +67,10 @@ void main() {
     expect(PhotoGrade.decode(g.encode()), g);
     expect(PhotoGrade.decode(null), PhotoGrade.none);
     expect(PhotoGrade.decode('nonsense'), PhotoGrade.none);
-    expect(PhotoGrade.decode('{"exposure": 9, "corner": 500}'), const PhotoGrade(exposure: 1, corner: PhotoGrade.maxCorner));
+    expect(
+      PhotoGrade.decode('{"exposure": 9, "corner": 500}'),
+      const PhotoGrade(exposure: 1, corner: PhotoGrade.maxCorner),
+    );
     final f = BoothFilter.values.first;
     // Hiệu ứng phim off (the default): only the grade's own vignette.
     expect(f.look(grade: g).vignette, closeTo(0.3, 1e-9));
@@ -87,6 +99,57 @@ void main() {
         for (var i = 0; i < 3; i++) {
           expect(o[i], closeTo(c[i], 1e-9));
         }
+      }
+    });
+
+    test('no red faces: whatever the grade and the filter, skin stays orange-ish; greys / blues / reds of clothes untouched', () {
+      double hue(List<double> c) {
+        final mx = c.reduce(math.max), mn = c.reduce(math.min), d = mx - mn;
+        if (mx == c[0]) return 60 * (c[1] - c[2]) / d;
+        if (mx == c[1]) return 60 * (2 + (c[2] - c[0]) / d);
+        return 60 * (4 + (c[0] - c[1]) / d) - 360;
+      }
+
+      // The settings that turned faces red: white balance pulled cool, Sáng da 100, more saturation.
+      const red = PhotoGrade(temperature: -0.6, skin: 1, saturation: 0.2, tint: 0.3);
+      for (final f in BoothFilter.values) {
+        for (final face in [
+          [0.78, 0.60, 0.50],
+          [0.55, 0.40, 0.33],
+          [0.85, 0.66, 0.62],
+        ]) {
+          final g = red.apply(face[0], face[1], face[2]);
+          final out = PhotoGrade.keepSkin(face, gradeColor(f.recipeFor(red), g[0], g[1], g[2]));
+          expect(hue(out), greaterThan(5), reason: '${f.name} $face → $out');
+          final mx = out.reduce(math.max), mn = out.reduce(math.min);
+          expect((mx - mn) / mx, lessThanOrEqualTo(PhotoGrade.skinMaxSat + 1e-9));
+        }
+      }
+      // A natural face through a plain filter is not touched.
+      final plain = gradeColor(BoothFilter.values.first.recipe, 0.78, 0.60, 0.50);
+      expect(PhotoGrade.keepSkin(const [0.78, 0.60, 0.50], plain), plain);
+      // Not skin: left exactly as the grade / filter made it.
+      for (final c in [
+        [0.5, 0.5, 0.5],
+        [0.2, 0.4, 0.8],
+        [0.3, 0.6, 0.3],
+        [0.9, 0.1, 0.15], // a red dress
+      ]) {
+        final made = [c[2], c[0], c[1]];
+        expect(PhotoGrade.keepSkin(c, made), made);
+      }
+    });
+
+    test('Sáng da keeps the hue (no pink added)', () {
+      const g = PhotoGrade(skin: 1);
+      for (final face in [
+        [0.62, 0.45, 0.30],
+        [0.45, 0.32, 0.22],
+      ]) {
+        final out = g.apply(face[0], face[1], face[2]);
+        final h0 = 60 * (face[1] - face[2]) / (face[0] - face[2]);
+        final h1 = 60 * (out[1] - out[2]) / (out[0] - out[2]);
+        expect(h1, closeTo(h0, 1.5));
       }
     });
 
@@ -142,4 +205,3 @@ void main() {
     });
   });
 }
-

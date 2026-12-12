@@ -46,7 +46,7 @@ class PhotoGrade {
   /// Photo window corner radius on the print, in card pixels (1200 × 1776 card).
   final double corner;
 
-  /// "Sáng da" 0 … 1: skin tones (orange hues) lighter, less yellow, a touch pinker. Works on the
+  /// "Sáng da" 0 … 1: skin tones (orange hues) lighter and less yellow (hue kept). Works on the
   /// colours alone (no face detection), so the preview, the print and the Live clip all get it.
   final double skin;
 
@@ -229,7 +229,8 @@ class PhotoGrade {
         _smoothstep(0.08, 0.22, l);
   }
 
-  /// Lighter, less yellow, a little pinker skin; strength [k] 0 … 1.
+  /// Lighter, less yellow skin, same hue; strength [k] 0 … 1. (It used to add a touch of pink too:
+  /// with a cool white balance and the pink filters that turned faces red.)
   static List<double> _brightenSkin(List<double> c, double k) {
     final w = skinWeight(c) * k;
     if (w <= 0) return c;
@@ -237,13 +238,67 @@ class PhotoGrade {
     // left as it is, so faces never wash out or glare even with the slider at 100.
     final lift = 0.14 * w * (1 - _smoothstep(0.4, 0.68, _luma(c)));
     var out = [for (final v in c) v + (1 - v) * lift];
-    // Less saturated (the yellow cast), then a touch of pink: less green, more blue.
+    // Less saturated (the yellow cast), the hue left where it is.
     final l = _luma(out);
     out = [for (final v in out) l + (v - l) * (1 - 0.2 * w)];
-    out[0] += 0.008 * w;
-    out[1] -= 0.012 * w;
-    out[2] += 0.03 * w;
     return [for (final v in out) v.clamp(0.0, 1.0)];
+  }
+
+  /// Lowest hue skin may end up at (degrees; red 0, natural skin about 15 … 30).
+  static const double skinHueFloor = 14;
+
+  /// Highest saturation skin may end up at.
+  static const double skinMaxSat = 0.5;
+
+  /// How much a camera colour may be skin, pink-cast skin included (hue −30° … 55°, red the
+  /// strongest, moderately saturated, not too dark). Soft edges, so a LUT shows no bands.
+  static double skinish(List<double> c) {
+    final mx = c.reduce(math.max), mn = c.reduce(math.min);
+    if (mx <= 0 || c[0] < mx) return 0;
+    final d = mx - mn;
+    if (d <= 0) return 0;
+    final hue = 60 * (c[1] - c[2]) / d; // red max: −60 … 60
+    final sat = d / mx;
+    return _smoothstep(-34, -22, hue) *
+        (1 - _smoothstep(45, 58, hue)) *
+        _smoothstep(0.05, 0.12, sat) *
+        (1 - _smoothstep(0.55, 0.72, sat)) *
+        _smoothstep(0.06, 0.16, _luma(c));
+  }
+
+  /// Skin protection, after the grade AND the filter: [out] is where they sent the camera colour
+  /// [input]. White balance pulled cool, "Sáng da" and the pink filters all push faces from orange
+  /// towards red / magenta; next to a cool background that reads as red faces. Where [input]
+  /// looks like skin, [out]'s hue is held at [skinHueFloor] or above (a little of the push is
+  /// kept, so the pink filters still show) and its saturation at [skinMaxSat] or below; its
+  /// brightness is kept. Everything else is returned untouched.
+  static List<double> keepSkin(List<double> input, List<double> out) {
+    final w = skinish(input);
+    if (w <= 0) return out;
+    final mx = out.reduce(math.max), mn = out.reduce(math.min);
+    final d = mx - mn;
+    if (mx <= 0 || d <= 0) return out;
+    // Hue in degrees, −180 … 180 (red 0, magenta −60).
+    double hue;
+    if (out[0] >= out[1] && out[0] >= out[2]) {
+      hue = 60 * (out[1] - out[2]) / d;
+    } else if (out[1] >= out[2]) {
+      hue = 60 * (2 + (out[2] - out[0]) / d);
+    } else {
+      hue = 60 * (4 + (out[0] - out[1]) / d) - 360;
+    }
+    final sat = d / mx;
+    final newHue = hue >= skinHueFloor || hue < -90 ? hue : skinHueFloor - (skinHueFloor - hue) * 0.15;
+    final newSat = math.min(sat, skinMaxSat);
+    if (newHue == hue && newSat == sat) return out;
+    // Rebuild from hue / saturation / value (newHue is −90 … 60 here: red is the strongest).
+    final lo = mx * (1 - newSat);
+    final span = mx - lo;
+    final fixed = newHue >= 0 ? [mx, lo + span * newHue / 60, lo] : [mx, lo, lo + span * -newHue / 60];
+    // Same brightness as before.
+    final l0 = _luma(out), l1 = _luma(fixed);
+    final k = l1 > 0 ? l0 / l1 : 1.0;
+    return [for (var i = 0; i < 3; i++) (out[i] + ((fixed[i] * k).clamp(0.0, 1.0) - out[i]) * w).clamp(0.0, 1.0)];
   }
 
   static double _luma(List<double> c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
