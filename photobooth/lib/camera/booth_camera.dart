@@ -20,12 +20,16 @@ import 'sony_camera.dart';
 /// One photo of a guest's six: the raw still, its Live clip parts and the
 /// cleaned-up picture every filter starts from.
 class Shot {
-  Shot(this.rawPath, this.clip, {this.fromSony = false});
+  Shot(this.rawPath, this.clip, {this.fromSony = false, this.fromHdmi = false});
 
   final String rawPath;
 
   /// Taken by the Sony camera (else the iPad's front camera).
   final bool fromSony;
+
+  /// Taken from an HDMI capture card (the Sony's picture over HDMI). Nothing sets it yet: the
+  /// HDMI path is not in this repository; Cài đặt → Màu ảnh already reads it for the sample label.
+  final bool fromHdmi;
 
   /// Segments covering the [LIVE_WINDOW] before the shutter (pinned until [BoothCamera.release]).
   final List<ClipPart> clip;
